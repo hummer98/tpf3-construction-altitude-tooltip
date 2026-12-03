@@ -8,6 +8,8 @@
 -- base's init.lua has a __newindex on _G that refuses (GUI) or logs (a mod's
 -- script) any assignment creating a global. The env below is that _G at its
 -- strictest: data unset, any created global an error.
+-- Tabs here in all four mods, Nova too: the four copies stay byte for byte
+-- the same, so one can be copied over the others.
 local H = {}
 
 H.VANILLA = "::/gui/construction/proposal_strings.script@getProposalStrings"

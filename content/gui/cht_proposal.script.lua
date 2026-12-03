@@ -288,9 +288,9 @@ M.chain = { chainOf = chainOf, fnName = fnName, FAMILY = FAMILY, BASE = BASE, FN
 
 -- The engine reads a .script.lua through its global data() and nothing
 -- else (40456 e2e 2026-12-04: a file that only returned M gave "function
--- data() not defined"); ug_require, as the GU	side and the next mod of
+-- data() not defined"); ug_require, as the GUI side and the next mod of
 -- FAMILY load this file, reads the return value. base's init.lua logs (in
--- the GU	state: raises) an assignment that creates a global, and data may
+-- the GUI state: raises) an assignment that creates a global, and data may
 -- be unset there, so the key is made with rawset first: data() then only
 -- replaces a value, which init.lua does not see.
 if data == nil and type(rawset) == "function" then pcall(rawset, _ENV or _G, "data", false) end

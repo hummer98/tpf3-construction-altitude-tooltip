@@ -430,6 +430,8 @@ test("regression: the file that only returned its table is refused as the engine
 end)
 
 test("regression: data() set by plain assignment where data is unset makes a global", function()
+	-- init.lua sets data = false first, so in the game this is the spare
+	-- path: it guards a state where data has been cleared
 	local src = H.readFile(PROPOSAL_FILE)
 	local plain, n = src:gsub("\nif data == nil and type%(rawset%)[^\n]*\n", "\n")
 	eq(n, 1, "the rawset line")
