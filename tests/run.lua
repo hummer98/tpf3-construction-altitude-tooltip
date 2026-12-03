@@ -293,9 +293,18 @@ local REP = "Reputation: -3%"
 
 -- As base's init.lua makes it in the GUI state (and logs it in a mod's
 -- script state): any global assignment fails.
+-- Its own _G, as in the game: the file makes the key data with rawset on
+-- _G, and must not make it in the test's globals. data is unset there, not
+-- the data() another file of the tests left in theirs.
 local function strictEnv()
-	return setmetatable({}, { __index = _G, __newindex = function(_, k) error("global assignment: " .. tostring(k), 2) end })
+	local env = setmetatable({}, {
+		__index = function(_, k) if k ~= "data" then return _G[k] end end,
+		__newindex = function(_, k) error("global assignment: " .. tostring(k), 2) end,
+	})
+	rawset(env, "_G", env)
+	return env
 end
+local H = dofile(root .. "/tests/engine_load.lua")
 local function loadProposal()
 	local chunk = assert(loadfile(PROPOSAL_FILE))
 	setfenv(chunk, strictEnv())
@@ -338,7 +347,8 @@ end
 -- fresh instance of the file
 local function engineCall(res, ...)
 	local fn = assert(res:match("@(%w+)$"), res)
-	local m = loadProposal()
+	local ok, m = H.engineLoad(PROPOSAL_FILE)
+	assert(ok, m)
 	assert(type(m[fn]) == "function", "no " .. fn)
 	return m[fn](...)
 end
@@ -392,12 +402,81 @@ test("regression: no global is assigned loading the script, installing or drawin
 	fresh.getActionParams(action)
 	fresh.getActionParams(action)
 	eq(action.getProposalStringsScript, OURS)
-	local f = assert(io.open(PROPOSAL_FILE))
-	local src = f:read("*a")
-	f:close()
-	assert(not src:find("function data", 1, true), "no data() in the script file")
+	-- the file itself: data() for the engine, the table returned for ug_require
+	local src = H.readFile(PROPOSAL_FILE)
+	assert(src:find("\nfunction data%(%)\n\treturn M\nend\n"), "data() gives the table")
 	assert(not src:find("require", 1, true) or not src:find("[^_]require%s*\""), "the script file requires nothing of ours")
 	assert(src:find("\nreturn M\n*$"), "the file returns its table")
+end)
+
+-- The e2e of 2026-12-04 on 40456: "function data() not defined" for each
+-- mod's script, as the file only returned its table.
+test("40456 engine load: data() gives the table with base's name and the chains, no global made", function()
+	-- data unset, and data = false as base's init.lua leaves it
+	for _, preset in ipairs({ { data = nil }, { data = false } }) do
+		local ok, t, env, ret = H.engineLoad(PROPOSAL_FILE, preset)
+		assert(ok, t)
+		eq(type(t.getProposalStrings), "function")
+		eq(type(t.getProposalStringsAfterHpsRtrNova), "function")
+		eq(type(t.scriptFor), "function")
+		eq(ret, t, "the chunk returns the same table")
+	end
+end)
+
+test("regression: the file that only returned its table is refused as the engine refused it", function()
+	local ok, err = H.engineLoadSource(H.withoutData(H.readFile(PROPOSAL_FILE)), "before")
+	eq(ok, false)
+	eq(err, "function data() not defined")
+end)
+
+test("regression: data() set by plain assignment where data is unset makes a global", function()
+	local src = H.readFile(PROPOSAL_FILE)
+	local plain, n = src:gsub("\nif data == nil and type%(rawset%)[^\n]*\n", "\n")
+	eq(n, 1, "the rawset line")
+	local ok, err = H.engineLoadSource(plain, "plain")
+	eq(ok, false)
+	assert(tostring(err):find("data", 1, true), err)
+end)
+
+test("40456 chain: loading the mod before us leaves the data() there was before", function()
+	local envRef
+	local ok, m, env = H.engineLoad(PROPOSAL_FILE, { globals = { ug_require = function(name)
+		-- the other mod's file sets its own data(), as ours does
+		rawset(envRef, "data", function() return "theirs" end)
+		if name == HPS .. ".lua" then return { getProposalStrings = function() return { REP } end } end
+		error("module '" .. name .. "' not found")
+	end } })
+	assert(ok, m)
+	envRef = env
+	local own = rawget(env, "data")
+	local out = m.getProposalStringsAfterHps(proposalAt(5), {})
+	eq(out[1], REP)
+	eq(rawget(env, "data"), own, "data() put back")
+end)
+
+test("40456 GUI: cht.script loads the script, then its own data() is the one left, no global made", function()
+	local env, created = H.env()
+	local mine
+	rawset(env, "require", function(name)
+		eq(name, "hummer_construction_altitude_tooltip::/gui/cht_proposal.script.lua")
+		local c = assert(loadfile(PROPOSAL_FILE))
+		setfenv(c, env)
+		mine = c()
+		return mine
+	end)
+	local c = assert(loadfile(root .. "/content/gui/cht.script.lua"))
+	setfenv(c, env)
+	local gui = c()
+	eq(#created, 0, "created: " .. table.concat(created, ", "))
+	local fromData = rawget(env, "data")()
+	assert(fromData ~= mine and type(fromData.prepare) == "function", "the react loader gets cht.script's table")
+	if gui ~= nil then eq(fromData, gui) end
+end)
+
+test("40456 family: the four mods load the engine's way and chain in every order", function()
+	local here, missing = H.checkFamily(root, "Cht")
+	if #missing > 0 then print("     (skipped: " .. table.concat(missing, ", ") .. " not checked out next to this mod)") end
+	assert(#here >= 1)
 end)
 
 test("40456 chain: after other mods of the family, their lines first, then ours", function()

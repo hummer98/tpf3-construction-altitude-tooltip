@@ -49,7 +49,7 @@ The code is plain Lua (`content/gui/`):
 
 | File | Role |
 |---|---|
-| `cht_proposal.script.lua` | The line (which origin, text) and, for build 40456, the script the action names in `getProposalStringsScript`; assigns no global |
+| `cht_proposal.script.lua` | The line (which origin, text) and, for build 40456, the script the action names in `getProposalStringsScript`; its only global is the `data()` the engine reads it by |
 | `cht.script.lua` | Wraps `construction_react_util.getActionParams`: adds the line through the action's `getProposalStringsFn` (40444) or puts our script's name in `getProposalStringsScript` (40456) |
 | `cht.res.lua` | Hook run at UI start-up |
 | `_metadata/modinfo.json` | Name, summary and description for the game's mod list and the in-game mod.io upload. The game shows one text for all languages, so the name is in English only (at most 50 characters for mod.io), the summary is "English / 日本語" and the description has a section per language |

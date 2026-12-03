@@ -16,6 +16,9 @@
 -- base's init.lua stops a GUI script that assigns a global, so the only one
 -- here is data(), which the UI loader reads this file for (loaded that way
 -- it logs nothing on 40456); nothing else may load this file.
+-- cht_proposal.script.lua sets data() for the engine when this require
+-- loads it; the data() at the end of this file comes after, so the UI loader
+-- still gets this one.
 local proposal = require "hummer_construction_altitude_tooltip::/gui/cht_proposal.script.lua"
 
 -- 40444: wrap the function the action carries.
