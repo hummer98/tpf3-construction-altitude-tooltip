@@ -8,77 +8,54 @@
 -- construction.tl calls through the module table, so wrapping that function
 -- before the UI starts reaches every tool without overriding a base file.
 -- Other installed mods (Gleisbauanzeige, UI Overhaul) wrap the same function;
--- we chain to whatever was there and keep their lines.
-local core = require "hummer_construction_altitude_tooltip::/gui/cht_core.lua"
+-- we chain to whatever was there and keep their lines. Build 40456 changed
+-- the port (below).
+-- Build 40456 replaced getProposalStringsFn with getProposalStringsScript, a
+-- script the engine calls in a state of its own: the line and that script
+-- are in cht_proposal.script.lua, loaded here for 40444 and for the name.
+-- base's init.lua stops a GUI script that assigns a global, so the only one
+-- here is data(), which the UI loader reads this file for (loaded that way
+-- it logs nothing on 40456); nothing else may load this file.
+local proposal = require "hummer_construction_altitude_tooltip::/gui/cht_proposal.script.lua"
 
--- Logs only failures, once each: the line runs on every cursor move.
-local reported = {}
-local function reportOnce(key, msg)
-	if not reported[key] then
-		reported[key] = true
-		debugPrint("[CHT] " .. msg)
-	end
-end
-
-local function originZ(transf)
-	if transf == nil then return nil end
-	-- Mat4f is column-major with 1-based __index; 15 = translation z. Read it
-	-- directly: this runs on every cursor move and needs no API allocation.
-	local ok, z = pcall(function() return transf[15] end)
-	if ok and type(z) == "number" then return z end
-	ok, z = pcall(function()
-		return transf:transformPosition(api.type.Vec3f.new(0, 0, 0)).z
-	end)
-	if ok and type(z) == "number" then return z end
-	return nil
-end
-
--- Origin z of the construction to add. It already includes the toolbar
--- "Height" slider (in game the origin moved 3 m per 3 m slider step), so
--- the shown altitude follows raising and lowering without extra work.
--- proposal.toAdd converts every construction (subconstructions included)
--- to Lua on each cursor move (17-18 ms seen for large ones); base reads
--- toAdd_native:at(1).transf (industry_util.tl), so try that first and only
--- fall back to the converted list if it fails.
-local function readOrigins(proposal)
-	if proposal == nil then return {} end
-	local ok, transf = pcall(function() return proposal.toAdd_native:at(1).transf end)
-	local z = ok and originZ(transf) or nil
-	if z then return { z } end
-	local origins = {}
-	local toAdd = proposal.toAdd or {}
-	for i = 1, #toAdd do
-		local entry = toAdd[i]
-		origins[i] = entry and originZ(entry.transf) or false
-		if origins[i] then break end -- only the first known origin is shown
-	end
-	return origins
-end
-
--- Looked up under pcall: in an API-restricted context touching api.util
--- may throw, and the plain-metres fallback should still be shown.
-local function altitudeFormatter()
-	local ok, fn = pcall(function() return api.util.formatAltitude end)
-	if ok and type(fn) == "function" then return fn end
-	return nil
-end
-
-local function altitudeLine(proposal)
-	local z = core.placementAltitude(readOrigins(proposal))
-	if not z then return nil end
-	return core.formatAltitude(core.label(_, "cht_altitude", "Altitude"), z, altitudeFormatter())
-end
-
+-- 40444: wrap the function the action carries.
 local function wrapAction(action)
 	local original = action.getProposalStringsFn
-	action.getProposalStringsFn = function(proposal, proposalData)
-		local base = original and original(proposal, proposalData) or {}
-		local ok, line = pcall(altitudeLine, proposal)
+	action.getProposalStringsFn = function(p, proposalData)
+		local base = original and original(p, proposalData) or {}
+		local ok, line = pcall(proposal.altitudeLine, p)
 		if not ok then
-			reportOnce("err", "altitude line failed: " .. tostring(line))
+			proposal.report("err", "altitude line failed: " .. tostring(line))
 			line = nil
 		end
-		return core.appendLine(base, line)
+		return proposal.appendLine(base, line)
+	end
+end
+
+-- 40456: put our script's name in place of the one there. The name says
+-- which script was there before ours, so ours calls it first and its lines
+-- stay (cht_proposal.script.lua, "40456 chain"). A name we cannot chain
+-- after is left in place, so its lines stay and ours are not shown.
+local function useScript(action, current)
+	local ours = proposal.scriptFor(current)
+	if not ours then
+		proposal.report("unknown:" .. tostring(current),
+			"script " .. tostring(current) .. " is not one we can chain after: left in place, no altitude line")
+		return
+	end
+	action.getProposalStringsScript = ours
+end
+
+-- 40444 has only the Fn port; reading the missing Script field of the
+-- engine's action type may throw rather than give nil. This runs inside
+-- every tool's getActionParams, so nothing here may throw into it.
+local function hook(action)
+	local ok, script = pcall(function() return action.getProposalStringsScript end)
+	if ok and script ~= nil then
+		local okU, err = pcall(useScript, action, script)
+		if not okU then proposal.report("useerr", "setting the script failed: " .. tostring(err)) end
+	else
+		wrapAction(action)
 	end
 end
 
@@ -92,7 +69,7 @@ local function install()
 		local action = result and result.constructionActionParams
 		if action and action.constructionBuilder ~= nil and not wrapped[action] then
 			wrapped[action] = true
-			wrapAction(action)
+			hook(action)
 		end
 		return result
 	end
