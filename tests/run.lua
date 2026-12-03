@@ -32,9 +32,9 @@ local function near(a, b, msg)
 end
 
 ------------------------------------------------------------------------
--- cht_core (pure)
+-- cht_proposal.script.lua: the pure part (the 40456 port is further down)
 ------------------------------------------------------------------------
-local core = require "hummer_construction_altitude_tooltip::/gui/cht_core.lua"
+local core = require "hummer_construction_altitude_tooltip::/gui/cht_proposal.script.lua"
 
 test("placementAltitude: first known origin wins", function()
 	near(core.placementAltitude({ 38.86, 50 }), 38.86)
@@ -276,6 +276,298 @@ test("a working install and its tooltip lines log nothing", function()
 	assert(not src:find("os.clock", 1, true), "os.clock in the script")
 end)
 
+------------------------------------------------------------------------
+-- 40456: getProposalStringsFn gave way to getProposalStringsScript (a
+-- ResName "file.script@fn"). The engine calls that script in a Lua state of
+-- its own: the tests call a fresh instance of cht_proposal.script.lua,
+-- loaded apart from the GUI's, where any global assignment fails.
+------------------------------------------------------------------------
+local PROPOSAL_FILE = root .. "/content/gui/cht_proposal.script.lua"
+local SELF = "hummer_construction_altitude_tooltip::/gui/cht_proposal.script"
+local OURS = SELF .. "@getProposalStrings"
+local VANILLA = "::/gui/construction/proposal_strings.script@getProposalStrings"
+local HPS = "hummer_pier_spike::/gui/hps_proposal.script"
+local RTR = "road_tunnel_ramp::/gui/rtr_proposal.script"
+local NOVA = "nova_simple_elevated_rail_road_tools::/gui/construction/tools/pier_batch_proposal.script"
+local REP = "Reputation: -3%"
+
+-- As base's init.lua makes it in the GUI state (and logs it in a mod's
+-- script state): any global assignment fails.
+local function strictEnv()
+	return setmetatable({}, { __index = _G, __newindex = function(_, k) error("global assignment: " .. tostring(k), 2) end })
+end
+local function loadProposal()
+	local chunk = assert(loadfile(PROPOSAL_FILE))
+	setfenv(chunk, strictEnv())
+	return chunk()
+end
+
+-- ug_require as the game has it: base's construction util, base's proposal
+-- script and the other mods' proposal scripts given in mods.
+local function stubRequire(cru, mods)
+	_G.ug_require = function(name)
+		if cru and name == "::/gui/construction/construction_react_util.tl" then return cru end
+		if name == "::/gui/construction/proposal_strings.script.tl" then
+			return { getProposalStrings = function() return { REP } end }
+		end
+		if mods and mods[name] then return mods[name] end
+		error("module '" .. name .. "' not found")
+	end
+end
+
+-- A fresh GUI install, loaded the way the UI loader loads it: in strict
+-- mode only data() may be set, everything after runs where nothing may.
+local function freshInstall(mods)
+	package.loaded["hummer_construction_altitude_tooltip::/gui/cht_proposal.script.lua"] = nil
+	local fresh = { getActionParams = function(action) return { constructionActionParams = action } end }
+	stubRequire(fresh, mods)
+	local c = assert(loadfile(root .. "/content/gui/cht.script.lua"))
+	local env = setmetatable({}, { __index = _G, __newindex = function(t, k, v)
+		if k ~= "data" then error("global assignment: " .. tostring(k), 2) end
+		rawset(t, k, v)
+	end })
+	setfenv(c, env)
+	c()
+	env.data().prepare(nil)
+	return fresh
+end
+local function scriptAction(script)
+	return { getProposalStringsScript = script, constructionBuilder = {} }
+end
+-- what the engine calls for a ResName: the function of that name in a
+-- fresh instance of the file
+local function engineCall(res, ...)
+	local fn = assert(res:match("@(%w+)$"), res)
+	local m = loadProposal()
+	assert(type(m[fn]) == "function", "no " .. fn)
+	return m[fn](...)
+end
+
+test("40444 port: no getProposalStringsScript, the Fn is wrapped, no script set", function()
+	local before = #logs
+	local fresh = freshInstall()
+	local action = { constructionBuilder = {}, getProposalStringsFn = function() return { REP } end }
+	fresh.getActionParams(action)
+	local out = action.getProposalStringsFn(proposalAt(12))
+	eq(#out, 2); eq(out[1], REP); eq(out[2], "標高: 12.0 m")
+	eq(action.getProposalStringsScript, nil)
+	eq(#logs, before)
+end)
+
+test("40444 port: a Script field that throws on read falls back to the Fn", function()
+	local fresh = freshInstall()
+	local action = setmetatable({ constructionBuilder = {}, getProposalStringsFn = function() return { REP } end }, {
+		__index = function(_, k) if k == "getProposalStringsScript" then error("no such field") end end })
+	fresh.getActionParams(action)
+	eq(action.getProposalStringsFn(proposalAt(3))[2], "標高: 3.0 m")
+end)
+
+test("40456 port: our ResName replaces base's; the script gives base's line, then ours", function()
+	local before = #logs
+	local fresh = freshInstall()
+	local action = scriptAction(VANILLA)
+	fresh.getActionParams(action)
+	eq(action.getProposalStringsScript, OURS)
+	eq(action.getProposalStringsFn, nil, "no Fn added on 40456")
+	local out = engineCall(OURS, proposalAt(38.864), {})
+	eq(#out, 2); eq(out[1], REP); eq(out[2], "標高: 38.9 m")
+	eq(#logs, before, "a working 40456 install and its lines log nothing")
+end)
+
+test("40456 port: track and street tools are left untouched", function()
+	local fresh = freshInstall()
+	local action = { getProposalStringsScript = VANILLA, trackEdgeBuilder = {} }
+	fresh.getActionParams(action)
+	eq(action.getProposalStringsScript, VANILLA)
+end)
+
+-- The HPS e2e of 2026-12-04 logged ERRORs for globals set while the GUI
+-- loaded a mod's file; the engine's state logs them too.
+test("regression: no global is assigned loading the script, installing or drawing", function()
+	local m = loadProposal()
+	stubRequire()
+	eq(#m.getProposalStrings(proposalAt(5), {}), 2)
+	local fresh = freshInstall()
+	local action = scriptAction(VANILLA)
+	fresh.getActionParams(action)
+	fresh.getActionParams(action)
+	eq(action.getProposalStringsScript, OURS)
+	local f = assert(io.open(PROPOSAL_FILE))
+	local src = f:read("*a")
+	f:close()
+	assert(not src:find("function data", 1, true), "no data() in the script file")
+	assert(not src:find("require", 1, true) or not src:find("[^_]require%s*\""), "the script file requires nothing of ours")
+	assert(src:find("\nreturn M\n*$"), "the file returns its table")
+end)
+
+test("40456 chain: after other mods of the family, their lines first, then ours", function()
+	local mods = {
+		[HPS .. ".lua"] = { getProposalStrings = function() return { REP, "Deck altitude: 17.0 m" } end },
+		[RTR .. ".lua"] = { getProposalStringsAfterHps = function() return { REP, "Deck altitude: 17.0 m", "Grade 4%" } end },
+	}
+	local fresh = freshInstall(mods)
+	local a1 = scriptAction(HPS .. "@getProposalStrings")
+	local a2 = scriptAction(RTR .. "@getProposalStringsAfterHps")
+	fresh.getActionParams(a1)
+	fresh.getActionParams(a2)
+	eq(a1.getProposalStringsScript, SELF .. "@getProposalStringsAfterHps")
+	eq(a2.getProposalStringsScript, SELF .. "@getProposalStringsAfterHpsRtr")
+	local out = engineCall(a2.getProposalStringsScript, proposalAt(5), {})
+	eq(#out, 4); eq(out[1], REP); eq(out[2], "Deck altitude: 17.0 m"); eq(out[3], "Grade 4%"); eq(out[4], "標高: 5.0 m")
+	out = engineCall(a1.getProposalStringsScript, proposalAt(5), {})
+	eq(#out, 3); eq(out[3], "標高: 5.0 m")
+end)
+
+test("40456 chain: a mod after us calls our function for the chain before us", function()
+	local m = loadProposal()
+	stubRequire(nil, { [RTR .. ".lua"] = { getProposalStrings = function() return { REP, "Grade 4%" } end } })
+	-- what HPS's block does after "…cht_proposal.script@getProposalStringsAfterRtr"
+	local out = m.getProposalStringsAfterRtr(proposalAt(5), {})
+	eq(#out, 3); eq(out[2], "Grade 4%"); eq(out[3], "標高: 5.0 m")
+end)
+
+test("40456 chain names: every chain of the other three, none with us, none twice", function()
+	local m = loadProposal()
+	local n = 0
+	for k, v in pairs(m) do
+		if type(v) == "function" and k:find("^getProposalStrings") then
+			n = n + 1
+			assert(not k:find("Cht", 1, true), k)
+		end
+	end
+	eq(n, 16) -- 1 + 3 + 3*2 + 3*2*1
+	for _, k in ipairs({ "getProposalStrings", "getProposalStringsAfterHps", "getProposalStringsAfterNovaRtrHps",
+		"getProposalStringsAfterRtrNova" }) do
+		eq(type(m[k]), "function", k)
+	end
+	eq(m.getProposalStringsAfterHpsHps, nil)
+end)
+
+test("40456 family: the four mods and their files, as every mod of the family lists them", function()
+	local c = loadProposal().chain
+	local want = { Hps = HPS, Cht = SELF, Rtr = RTR, Nova = NOVA }
+	local n = 0
+	for k, v in pairs(c.FAMILY) do n = n + 1; eq(v, want[k], k) end
+	eq(n, 4)
+	eq(c.SELF, "Cht")
+	eq(c.BASE .. "@" .. c.FN, VANILLA)
+	-- our entry names this file
+	eq(root .. "/content/" .. SELF:match("::/(.*)$") .. ".lua", PROPOSAL_FILE)
+end)
+
+test("40456 names: unknown, odd and repeated names are left in place", function()
+	local S = loadProposal().scriptFor
+	for _, prev in ipairs({ "other_mod::/gui/x.script@getProposalStrings", "::/gui/construction/proposal_strings.script@other",
+		HPS .. "@getProposalStringsAfterXyz", HPS .. "@getProposalStringsAfterRtrRtr", HPS .. "@getProposalStringsAfterHps",
+		HPS .. "@getProposalStringsAfterrtr", HPS .. "@somethingElse", "", "no at sign", 12 }) do
+		eq(S(prev), nil, tostring(prev))
+	end
+	eq(S(nil), nil)
+	-- a chain that holds us already is given back as it is
+	local ours = SELF .. "@getProposalStringsAfterHps"
+	eq(S(ours), ours)
+	eq(S(RTR .. "@getProposalStringsAfterCht"), RTR .. "@getProposalStringsAfterCht")
+	eq(S(VANILLA), OURS)
+	eq(S(NOVA .. "@getProposalStringsAfterRtr"), SELF .. "@getProposalStringsAfterRtrNova")
+end)
+
+test("40456 unknown previous script: left in place, said once", function()
+	local before = #logs
+	local fresh = freshInstall()
+	local other = "other_mod::/gui/x.script@getProposalStrings"
+	local a, b = scriptAction(other), scriptAction(other)
+	fresh.getActionParams(a)
+	fresh.getActionParams(b)
+	eq(a.getProposalStringsScript, other)
+	eq(b.getProposalStringsScript, other)
+	eq(#logs, before + 1)
+	assert(logs[#logs]:find("[CHT] script other_mod::/gui/x.script@getProposalStrings is not one we can chain after", 1, true), logs[#logs])
+end)
+
+test("40456 twice: the same action again and a second prepare do not stack", function()
+	local fresh = freshInstall()
+	local action = scriptAction(VANILLA)
+	fresh.getActionParams(action)
+	fresh.getActionParams(action)
+	local again = scriptAction(OURS)
+	fresh.getActionParams(again)
+	eq(again.getProposalStringsScript, OURS)
+	eq(action.getProposalStringsScript, OURS)
+	eq(#engineCall(OURS, proposalAt(5), {}), 2)
+end)
+
+test("40456 setting the script throws: the tool still opens, said once", function()
+	local before = #logs
+	local fresh = freshInstall()
+	local action = setmetatable({}, {
+		__index = function(_, k)
+			if k == "getProposalStringsScript" then return VANILLA end
+			if k == "constructionBuilder" then return {} end
+		end,
+		__newindex = function() error("read-only") end })
+	fresh.getActionParams(action)
+	fresh.getActionParams(setmetatable({}, getmetatable(action)))
+	eq(#logs, before + 1)
+	assert(logs[#logs]:find("setting the script failed", 1, true), logs[#logs])
+end)
+
+test("40456 failures: a previous script that throws, returns no table or does not load; a line that throws", function()
+	local before = #logs
+	local m = loadProposal()
+	stubRequire(nil, { [RTR .. ".lua"] = { getProposalStringsAfterHps = function() error("boom") end } })
+	local out = m.getProposalStringsAfterHpsRtr(proposalAt(5), {})
+	eq(#out, 2); eq(out[1], REP); eq(out[2], "標高: 5.0 m")
+	eq(#m.getProposalStringsAfterHpsRtr(proposalAt(5), {}), 2)
+	eq(#logs, before + 1, "said once")
+	assert(logs[#logs]:find("previous lines failed", 1, true), logs[#logs])
+	local m2 = loadProposal()
+	stubRequire(nil, { [RTR .. ".lua"] = { getProposalStringsAfterHps = function() return "x" end } })
+	eq(#m2.getProposalStringsAfterHpsRtr(proposalAt(5), {}), 2)
+	local m3 = loadProposal()
+	stubRequire()
+	local loads = 0
+	local saved = _G.ug_require
+	_G.ug_require = function(n) if n == RTR .. ".lua" then loads = loads + 1 end return saved(n) end
+	eq(#m3.getProposalStringsAfterHpsRtr(proposalAt(5), {}), 2)
+	eq(#m3.getProposalStringsAfterHpsRtr(proposalAt(5), {}), 2)
+	eq(loads, 1, "a failed load is cached")
+	local said = 0
+	for i = before + 1, #logs do
+		if logs[i]:find("cannot load " .. RTR .. ".lua", 1, true) then said = said + 1 end
+	end
+	eq(said, 1)
+	-- a proposal that throws on every read: base's lines are kept
+	local m4 = loadProposal()
+	stubRequire()
+	local bad = setmetatable({}, { __index = function() error("engine says no") end })
+	out = m4.getProposalStrings(bad, {})
+	eq(#out, 1); eq(out[1], REP)
+	eq(#m4.getProposalStrings(nil, nil), 1)
+end)
+
+test("40456 odd proposals: empty, userdata, cyclic, toAdd only: no error", function()
+	local m = loadProposal()
+	stubRequire()
+	eq(#m.getProposalStrings({ toAdd = {} }, {}), 1)
+	local ud = newproxy and newproxy(false) or io.stdout
+	eq(#m.getProposalStrings({ toAdd = { ud } }, {}), 1)
+	eq(#m.getProposalStrings(ud, {}), 1)
+	local cyc = { transf = transfAt(4) }; cyc.self = cyc
+	local out = m.getProposalStrings({ toAdd = { cyc } }, {})
+	eq(#out, 2); eq(out[2], "標高: 4.0 m")
+end)
+
+test("40456 no output: neither debugPrint nor print, the lines are still made", function()
+	local m = loadProposal()
+	stubRequire()
+	local savedD, savedP = debugPrint, print
+	debugPrint = nil; print = nil
+	local ok, out = pcall(m.getProposalStringsAfterRtr, proposalAt(5), {})
+	debugPrint = savedD; print = savedP
+	assert(ok, tostring(out))
+	eq(#out, 2); eq(out[1], REP); eq(out[2], "標高: 5.0 m")
+end)
+
 test("res file points at the install script", function()
 	dofile(root .. "/content/gui/cht.res.lua")
 	local d = data()
@@ -479,12 +771,15 @@ test("modId, folder name and every require prefix agree", function()
 	eq(modId, "hummer_construction_altitude_tooltip")
 	local folder = (root == "." and io.popen("pwd"):read("*l") or root):match("([^/]+)/?$")
 	if folder:match("_%d+$") then eq((folder:gsub("_%d+$", "")), modId, "folder name") end
-	for _, name in ipairs({ "cht.res.lua", "cht.script.lua", "cht_core.lua" }) do
+	for _, name in ipairs({ "cht.res.lua", "cht.script.lua" }) do
 		local h = assert(io.open(root .. "/content/gui/" .. name))
 		local src = h:read("*a")
 		h:close()
 		for prefix in src:gmatch('"([%w_]+)::/') do eq(prefix, modId, name) end
 	end
+	-- the 40456 chain names the other mods' files too: only ours is checked
+	local chain = core.chain
+	eq(chain.FAMILY[chain.SELF]:match("^([%w_]+)::/"), modId, "cht_proposal.script.lua")
 end)
 
 -- the README is the GitHub landing page; both languages must point at the

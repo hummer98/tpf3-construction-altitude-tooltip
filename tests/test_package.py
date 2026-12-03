@@ -27,7 +27,7 @@ class PackageTest(unittest.TestCase):
         for want in ("mod.json", "strings.json", "_metadata/modinfo.json",
                      "_metadata/0.png",
                      "content/gui/cht.res.lua", "content/gui/cht.script.lua",
-                     "content/gui/cht_core.lua"):
+                     "content/gui/cht_proposal.script.lua"):
             self.assertIn(want, names)
         for name in names:
             self.assertTrue(name in ("mod.json", "strings.json")
