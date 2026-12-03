@@ -4,8 +4,9 @@
 -- (HPS e2e 2026-12-04: nothing the GUI set was seen there). base's init.lua
 -- treats a global assignment as an error, so this file assigns no global (no
 -- data()) and only returns its table, as base's .script.tl files do. It
--- requires nothing of ours either: whether a mod's require works in that
--- state is untried. cht.script.lua (the GUI side) loads it for the same line
+-- ug_requires only the script before it in the chain (base's .tl or a mod of
+-- FAMILY): whether a mod's file loads in that state is untried, so a failed
+-- load falls back to base's lines. cht.script.lua (the GUI side) loads it for the same line
 -- on 40444 and for the name to put in the action. No engine access outside
 -- pcall, testable offline.
 local M = {}
@@ -228,17 +229,26 @@ end
 local function chained(tags, line)
 	local name = fnName(tags)
 	return function(proposal, proposalData)
-		local base = {}
+		local base, got = {}, false
 		local okP, prev = pcall(previous, tags)
 		if okP and type(prev) == "function" then
 			local ok, r = pcall(prev, proposal, proposalData)
 			if ok and type(r) == "table" then
-				base = r
+				base, got = r, true
 			else
 				report("preverr:" .. name, function() return "script: the previous lines failed in " .. name .. ": " .. tostring(r) end)
 			end
 		else
 			report("prevres:" .. name, function() return "script: no previous script for " .. name .. ": " .. tostring(prev) end)
+		end
+		-- A mod before us that does not load or fails would take base's lines
+		-- (Reputation) with it: base's alone are still better than none.
+		if not got and #tags > 0 then
+			local okB, b = pcall(previous, {})
+			if okB and type(b) == "function" then
+				local ok, r = pcall(b, proposal, proposalData)
+				if ok and type(r) == "table" then base = r end
+			end
 		end
 		local ok, l = pcall(line, proposal)
 		if not ok then

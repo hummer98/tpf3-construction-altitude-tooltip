@@ -516,20 +516,20 @@ test("40456 failures: a previous script that throws, returns no table or does no
 	local m = loadProposal()
 	stubRequire(nil, { [RTR .. ".lua"] = { getProposalStringsAfterHps = function() error("boom") end } })
 	local out = m.getProposalStringsAfterHpsRtr(proposalAt(5), {})
-	eq(#out, 1); eq(out[1], "標高: 5.0 m")
-	eq(#m.getProposalStringsAfterHpsRtr(proposalAt(5), {}), 1)
+	eq(#out, 2); eq(out[1], REP); eq(out[2], "標高: 5.0 m")
+	eq(#m.getProposalStringsAfterHpsRtr(proposalAt(5), {}), 2)
 	eq(#logs, before + 1, "said once")
 	assert(logs[#logs]:find("previous lines failed", 1, true), logs[#logs])
 	local m2 = loadProposal()
 	stubRequire(nil, { [RTR .. ".lua"] = { getProposalStringsAfterHps = function() return "x" end } })
-	eq(#m2.getProposalStringsAfterHpsRtr(proposalAt(5), {}), 1)
+	eq(#m2.getProposalStringsAfterHpsRtr(proposalAt(5), {}), 2)
 	local m3 = loadProposal()
 	stubRequire()
 	local loads = 0
 	local saved = _G.ug_require
-	_G.ug_require = function(n) loads = loads + 1 return saved(n) end
-	eq(#m3.getProposalStringsAfterHpsRtr(proposalAt(5), {}), 1)
-	eq(#m3.getProposalStringsAfterHpsRtr(proposalAt(5), {}), 1)
+	_G.ug_require = function(n) if n == RTR .. ".lua" then loads = loads + 1 end return saved(n) end
+	eq(#m3.getProposalStringsAfterHpsRtr(proposalAt(5), {}), 2)
+	eq(#m3.getProposalStringsAfterHpsRtr(proposalAt(5), {}), 2)
 	eq(loads, 1, "a failed load is cached")
 	local said = 0
 	for i = before + 1, #logs do
@@ -565,7 +565,7 @@ test("40456 no output: neither debugPrint nor print, the lines are still made", 
 	local ok, out = pcall(m.getProposalStringsAfterRtr, proposalAt(5), {})
 	debugPrint = savedD; print = savedP
 	assert(ok, tostring(out))
-	eq(#out, 1); eq(out[1], "標高: 5.0 m")
+	eq(#out, 2); eq(out[1], REP); eq(out[2], "標高: 5.0 m")
 end)
 
 test("res file points at the install script", function()
