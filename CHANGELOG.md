@@ -7,6 +7,13 @@ mod's `revision` in `mod.json` is MAJOR * 10000 + MINOR * 100 + PATCH.
 
 ## [Unreleased]
 
+### Fixed
+- **Build 40456**: the altitude line did not appear in the construction
+  tool's tooltip, because that build changed how mods add tooltip lines.
+  The line shows again on 40456, and the mod works on 40444 as before.
+  The base game's lines (such as Reputation) and the lines of other mods
+  that use the same tooltip, such as Road Tunnel Approach, are kept.
+
 ## [1.0.1] - 2026-11-22
 
 ### Changed
