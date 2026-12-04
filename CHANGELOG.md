@@ -7,6 +7,8 @@ mod's `revision` in `mod.json` is MAJOR * 10000 + MINOR * 100 + PATCH.
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-04
+
 ### Fixed
 - **Build 40456**: the altitude line did not appear in the construction
   tool's tooltip, because that build changed how mods add tooltip lines.
