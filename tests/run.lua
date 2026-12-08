@@ -156,10 +156,27 @@ test("edgeLineWanted: only a readable 'hide' hides the line", function()
 	eq(core.edgeLineWanted({ [id] = {} }), true)
 	eq(core.edgeLineWanted({ [id] = { edge_line = 1 } }), true)
 	eq(core.edgeLineWanted({ [id] = { edge_line = 2 } }), false)
-	eq(core.edgeLineWanted({ [id] = { edge_line = "2" } }), true)
+	eq(core.edgeLineWanted({ [id] = { edge_line = "2" } }), false, "a numeric string")
+	eq(core.edgeLineWanted({ [id] = { edge_line = "x" } }), true)
 	eq(core.edgeLineWanted({ [id] = { edge_line = 7 } }), true)
 	eq(core.edgeLineWanted({ other = { edge_line = 2 } }), true)
 	eq(core.edgeLineWanted("x"), true)
+	-- userdata-like results: indexed through metatables, throws ignored
+	local mine = setmetatable({}, { __index = function(_, k) if k == "edge_line" then return 2 end end })
+	eq(core.edgeLineWanted(setmetatable({}, { __index = function(_, k) if k == id then return mine end end })), false)
+	eq(core.edgeLineWanted(setmetatable({}, { __index = function() error("restricted") end })), true)
+end)
+
+test("edgeEnd: with the mouse, an end snapped onto the middle of a road is chosen", function()
+	-- new segment -1 -> -2; -2 splits road 5..6 into 5..-2 and -2..6
+	local segs = {
+		S(-1, -2, v3(0, 0, 10), v3(100, 0, 30)),
+		S(5, -2, v3(100, -50, 40), v3(100, 0, 30)),
+		S(-2, 6, v3(100, 0, 30), v3(100, 50, 50)),
+	}
+	local added = { [-1] = v3(0, 0, 10), [-2] = v3(100, 0, 30) }
+	near(core.edgeEnd(segs, added, { x = 99, y = 1 }).z, 30)
+	near(core.edgeEnd(segs, added, { x = 1, y = 0 }).z, 10)
 end)
 
 test("mousePosition: no api.gui, off the terrain, a throw, a vector", function()
@@ -284,11 +301,17 @@ test("glue: game formatter is used when api.util.formatAltitude exists", functio
 end)
 
 test("glue: native first entry is preferred over the converted list", function()
-	local native = { at = function(self, i) return { transf = transfAt(21) } end }
+	local native = { size = function() return 1 end, at = function(self, i) return { transf = transfAt(21) } end }
 	local p = setmetatable({ toAdd_native = native }, { __index = function(_, k)
 		if k == "toAdd" then error("converted list must not be read") end
 	end })
 	eq(strings("construction", p)[2], "標高: 21.0 m")
+end)
+
+test("glue: an empty native list is not indexed", function()
+	local native = { size = function() return 0 end, at = function() error("at() on an empty vector") end }
+	local s = strings("construction", { toAdd_native = native, toAdd = {} })
+	eq(#s, 1)
 end)
 
 test("glue: failing native access falls back to the converted list", function()
@@ -597,6 +620,21 @@ test("40444 port: setting 'hide' leaves the edge tools' Fn as it was", function(
 	end)
 end)
 
+test("40456 port: the setting is read again for each tool, not kept from an earlier game", function()
+	local fresh
+	withParams(1, function()
+		fresh = freshInstall()
+		local action = { getProposalStringsScript = VANILLA, trackEdgeBuilder = {} }
+		fresh.getActionParams(action)
+		eq(action.getProposalStringsScript, OURS)
+	end)
+	withParams(2, function()
+		local action = { getProposalStringsScript = VANILLA, trackEdgeBuilder = {} }
+		fresh.getActionParams(action)
+		eq(action.getProposalStringsScript, VANILLA)
+	end)
+end)
+
 test("40456 port: unreadable params keep the line on, logged once", function()
 	withParams("throws", function()
 		local before = #logs
@@ -649,6 +687,11 @@ test("40456 script: 'hide' read in the script state drops the edge line, keeps t
 		stubRequire()
 		local out = m.getProposalStrings(dragged())
 		eq(#out, 1); eq(out[1], REP)
+		-- hidden: the segments are not even read
+		local guarded = setmetatable({}, { __index = function(_, k)
+			if k == "proposal" then error("segments read while hidden") end
+		end })
+		eq(#m.getProposalStrings(guarded, {}), 1)
 		eq(m.getProposalStrings(proposalAt(6), {})[2], "標高: 6.0 m")
 	end)
 end)

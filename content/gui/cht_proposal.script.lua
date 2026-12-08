@@ -97,7 +97,13 @@ end
 -- fall back to the converted list if it fails.
 local function readOrigins(proposal)
 	if proposal == nil then return {} end
-	local ok, transf = pcall(function() return proposal.toAdd_native:at(1).transf end)
+	-- size() first: a road or track proposal has none, and at(1) on an
+	-- empty native vector is not something to try every frame.
+	local ok, transf = pcall(function()
+		local v = proposal.toAdd_native
+		if v:size() < 1 then return nil end
+		return v:at(1).transf
+	end)
 	local z = ok and originZ(transf) or nil
 	if z then return { z } end
 	local origins = {}
@@ -139,10 +145,15 @@ M.EDGE_HIDE = 2
 -- Whether the road/track line is wanted, from getModParams()'s result.
 -- Anything but a readable "hide" (no params, mod missing, a value from a
 -- future mod.json) keeps the default, shown.
+-- Indexed under pcall: the result may be a table or a userdata (Track & Road
+-- Build Info accepts both).
+local function at(t, k)
+	if t == nil then return nil end
+	local ok, v = pcall(function() return t[k] end)
+	return ok and v or nil
+end
 function M.edgeLineWanted(all)
-	local mine = type(all) == "table" and all[M.MOD_ID] or nil
-	local v = type(mine) == "table" and mine[M.EDGE_PARAM] or nil
-	return v ~= M.EDGE_HIDE
+	return tonumber(at(at(all, M.MOD_ID), M.EDGE_PARAM)) ~= M.EDGE_HIDE
 end
 
 -- true, params / false, error. GUI scripts read them; the react recipe state
@@ -198,7 +209,9 @@ M.readEdges = readEdges
 -- The end of the added segments being dragged, as {x,y,z}; nil when there is
 -- none. The ends are the nodes only one added segment touches (all ends when
 -- none is, as for a closed loop). With the mouse (x, y), the end nearest to
--- it; without, an added node before an existing one (a drag starting on a
+-- it, of the ends and of the nodes three or more segments meet at (an end
+-- snapped onto the middle of a road splits it there; a node two segments
+-- share is one a long drag passes through); without, an added node before an existing one (a drag starting on a
 -- road keeps that road's node), and of those the last segment's end side:
 -- the order of the segments is untried, so that part is a guess.
 function M.edgeEnd(segs, added, mouse)
@@ -226,10 +239,12 @@ function M.edgeEnd(segs, added, mouse)
 	if #cands == 0 then return nil end
 	if mouse and isNumber(mouse.x) and isNumber(mouse.y) then
 		local best, bestD
-		for _, e in ipairs(cands) do
+		for _, e in ipairs(ends) do
+			if e.pos and degree[e.key] ~= 2 then
 			local dx, dy = e.pos.x - mouse.x, e.pos.y - mouse.y
 			local d = dx * dx + dy * dy
 			if not bestD or d < bestD then best, bestD = e, d end
+			end
 		end
 		return best.pos
 	end
@@ -264,14 +279,15 @@ end
 
 local edgeWanted -- nil until read
 function M.edgeLine(proposal)
-	local segs, added = readEdges(proposal)
-	if #segs == 0 then return nil end
-	-- Params are fixed for a loaded game: read once, not on every cursor move.
+	-- Params are fixed for a loaded game: read once, not on every cursor
+	-- move. Before the segments, so a hidden line costs no copying.
 	if edgeWanted == nil then
 		local okP, all = M.readModParams()
 		edgeWanted = not okP or M.edgeLineWanted(all)
 	end
 	if not edgeWanted then return nil end
+	local segs, added = readEdges(proposal)
+	if #segs == 0 then return nil end
 	local mouse, why, msg = M.mousePosition()
 	if not mouse then
 		report("mouse:" .. why, function() return "edge line: " .. msg .. "; using the segment ends alone" end)

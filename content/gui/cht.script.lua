@@ -65,20 +65,16 @@ end
 -- Road and track tools get the line too (the dragged end's altitude)
 -- unless the player hid it in the mod settings: then those actions are left
 -- as they are, so another mod's line for them (Track & Road Build Info)
--- stays alone. Read once: params are fixed for a loaded game. Unreadable
--- params keep the default (shown), logged once.
-local edgeWanted -- nil until read
+-- stays alone. Read on every getActionParams (once per tool, not per
+-- frame), as this Lua state may outlive a loaded game. Unreadable params
+-- keep the default (shown), logged once.
 local function wantEdge()
-	if edgeWanted == nil then
-		local ok, all = proposal.readModParams()
-		if not ok then
-			proposal.report("params", "mod params unreadable, road/track line kept on: " .. tostring(all))
-			edgeWanted = true
-		else
-			edgeWanted = proposal.edgeLineWanted(all)
-		end
+	local ok, all = proposal.readModParams()
+	if not ok then
+		proposal.report("params", "mod params unreadable, road/track line kept on: " .. tostring(all))
+		return true
 	end
-	return edgeWanted
+	return proposal.edgeLineWanted(all)
 end
 
 -- Field reads under pcall: this runs inside every tool's getActionParams.

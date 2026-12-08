@@ -64,8 +64,8 @@
 	},
 	"pt_BR": {
 		"cht_altitude": "Altitude",
-		"cht_edge_line_name": "Altitude de vias/trilhos",
-		"cht_edge_line_tip": "Mostra a altitude da ponta arrastada ao construir vias e trilhos. Oculte se outro mod (ex.: Track & Road Build Info) já a mostra.",
+		"cht_edge_line_name": "Altitude de estradas/trilhos",
+		"cht_edge_line_tip": "Mostra a altitude da ponta arrastada ao construir estradas e trilhos. Oculte se outro mod (ex.: Track & Road Build Info) já a mostra.",
 		"cht_edge_line_show": "Mostrar",
 		"cht_edge_line_hide": "Ocultar"
 	},
