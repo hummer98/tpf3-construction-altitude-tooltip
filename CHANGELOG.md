@@ -14,6 +14,8 @@ mod's `revision` in `mod.json` is MAJOR * 10000 + MINOR * 100 + PATCH.
   to Hide when another mod, such as Track & Road Build Info, already shows
   a height line for roads and tracks, so the tooltip does not show two.
 
+Not yet checked in the game.
+
 ## [1.0.2] - 2026-12-04
 
 ### Fixed
