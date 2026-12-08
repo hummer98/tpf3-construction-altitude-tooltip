@@ -118,10 +118,173 @@ local function altitudeFormatter()
 	return nil
 end
 
-function M.altitudeLine(proposal)
+-- The building line: nil when the proposal adds no construction.
+function M.constructionLine(proposal)
 	local z = M.placementAltitude(readOrigins(proposal))
 	if not z then return nil end
 	return M.formatAltitude(M.label(_, "cht_altitude", "Altitude"), z, altitudeFormatter())
+end
+
+-- Road / track line ----------------------------------------------------------
+-- While a road or a track is dragged (streetEdgeBuilder / trackEdgeBuilder),
+-- the line gives the altitude of the end being dragged. The player can hide
+-- it in the mod settings (mod.json "edge_line"), as Track & Road Build Info
+-- shows a height line of its own for the same tools.
+M.MOD_ID = "hummer_construction_altitude_tooltip"
+M.EDGE_PARAM = "edge_line"
+-- the game hands a param as the 1-based index into its mod.json values
+M.EDGE_SHOW = 1
+M.EDGE_HIDE = 2
+
+-- Whether the road/track line is wanted, from getModParams()'s result.
+-- Anything but a readable "hide" (no params, mod missing, a value from a
+-- future mod.json) keeps the default, shown.
+function M.edgeLineWanted(all)
+	local mine = type(all) == "table" and all[M.MOD_ID] or nil
+	local v = type(mine) == "table" and mine[M.EDGE_PARAM] or nil
+	return v ~= M.EDGE_HIDE
+end
+
+-- true, params / false, error. GUI scripts read them; the react recipe state
+-- gave nil (tf3_kb script.md); the proposal script state is untried.
+function M.readModParams()
+	return pcall(function() return api.engine.config.getModParams() end)
+end
+
+local function vec3(v)
+	if v == nil then return nil end
+	local ok, x, y, z = pcall(function() return v.x, v.y, v.z end)
+	if ok and isNumber(x) and isNumber(y) and isNumber(z) then return { x = x, y = y, z = z } end
+	return nil
+end
+
+-- A native vector (size / 1-based at) first, as base reads toAdd_native,
+-- then the converted list; {} when neither reads.
+local function listOf(owner, key)
+	local ok, list = pcall(function()
+		local v = owner[key .. "_native"]
+		local out = {}
+		for i = 1, v:size() do out[i] = v:at(i) end
+		return out
+	end)
+	if ok then return list end
+	ok, list = pcall(function() return owner[key] end)
+	return ok and type(list) == "table" and list or {}
+end
+
+-- The added segments of a proposal as plain tables:
+--   segs  : { { n0 = id, n1 = id, p0 = {x,y,z} or nil, p1 = ... } }
+--   added : { [node id] = {x,y,z} } for the added nodes
+local function readEdges(proposal)
+	local segs, added = {}, {}
+	if proposal == nil then return segs, added end
+	local ok, street = pcall(function() return proposal.proposal end)
+	if not ok or street == nil then return segs, added end
+	for _, n in ipairs(listOf(street, "addedNodes")) do
+		local okN, id, pos = pcall(function() return n.entity, n.comp.position end)
+		if okN and id ~= nil then added[id] = vec3(pos) or added[id] or false end
+	end
+	for _, s in ipairs(listOf(street, "addedSegments")) do
+		local okS, n0, n1, p0, p1 = pcall(function()
+			local c = s.comp
+			return c.node0, c.node1, c.position0, c.position1
+		end)
+		if okS then segs[#segs + 1] = { n0 = n0, n1 = n1, p0 = vec3(p0), p1 = vec3(p1) } end
+	end
+	return segs, added
+end
+M.readEdges = readEdges
+
+-- The end of the added segments being dragged, as {x,y,z}; nil when there is
+-- none. The ends are the nodes only one added segment touches (all ends when
+-- none is, as for a closed loop). With the mouse (x, y), the end nearest to
+-- it; without, an added node before an existing one (a drag starting on a
+-- road keeps that road's node), and of those the last segment's end side:
+-- the order of the segments is untried, so that part is a guess.
+function M.edgeEnd(segs, added, mouse)
+	added = added or {}
+	local degree, ends = {}, {}
+	for _, s in ipairs(segs or {}) do
+		for side = 0, 1 do
+			local id = s["n" .. side]
+			local key = id ~= nil and id or {}
+			degree[key] = (degree[key] or 0) + 1
+			ends[#ends + 1] = { key = key, id = id, pos = s["p" .. side] or (id ~= nil and added[id] or nil) or nil }
+		end
+	end
+	local cands, seen = {}, {}
+	local function collect(only1)
+		for _, e in ipairs(ends) do
+			if e.pos and not seen[e.key] and (not only1 or degree[e.key] == 1) then
+				seen[e.key] = true
+				cands[#cands + 1] = e
+			end
+		end
+	end
+	collect(true)
+	if #cands == 0 then collect(false) end
+	if #cands == 0 then return nil end
+	if mouse and isNumber(mouse.x) and isNumber(mouse.y) then
+		local best, bestD
+		for _, e in ipairs(cands) do
+			local dx, dy = e.pos.x - mouse.x, e.pos.y - mouse.y
+			local d = dx * dx + dy * dy
+			if not bestD or d < bestD then best, bestD = e, d end
+		end
+		return best.pos
+	end
+	local pick
+	for _, e in ipairs(cands) do
+		if e.id ~= nil and added[e.id] ~= nil then pick = e end
+	end
+	return (pick or cands[#cands]).pos
+end
+
+-- The mouse on the terrain, as {x, y}; or nil and why. api.gui is there in
+-- the GUI state (40444's Fn); in the 40456 proposal script state it is
+-- expected to be missing (tf3_kb construction.md), and then the ends alone
+-- decide.
+function M.mousePosition()
+	local okG, mouse = pcall(function() return api.gui.mouse end)
+	if not okG or mouse == nil then return nil, "nogui", "api.gui.mouse unavailable: " .. tostring(mouse) end
+	local ok, has, pos = pcall(function()
+		if not mouse.hasTerrainPosition() then return false end
+		return true, mouse.getTerrainPosition()
+	end)
+	if not ok then return nil, "error", "mouse read failed: " .. tostring(has) end
+	if not has then return nil, "offterrain", "mouse not over the terrain" end
+	local p = vec3(pos)
+	if not p then
+		local okXY, x, y = pcall(function() return pos.x, pos.y end)
+		if okXY and isNumber(x) and isNumber(y) then return { x = x, y = y } end
+		return nil, "badpos", "mouse position is not a vector: " .. tostring(pos)
+	end
+	return p
+end
+
+local edgeWanted -- nil until read
+function M.edgeLine(proposal)
+	local segs, added = readEdges(proposal)
+	if #segs == 0 then return nil end
+	-- Params are fixed for a loaded game: read once, not on every cursor move.
+	if edgeWanted == nil then
+		local okP, all = M.readModParams()
+		edgeWanted = not okP or M.edgeLineWanted(all)
+	end
+	if not edgeWanted then return nil end
+	local mouse, why, msg = M.mousePosition()
+	if not mouse then
+		report("mouse:" .. why, function() return "edge line: " .. msg .. "; using the segment ends alone" end)
+	end
+	local p = M.edgeEnd(segs, added, mouse)
+	if not p then return nil end
+	return M.formatAltitude(M.label(_, "cht_altitude", "Altitude"), p.z, altitudeFormatter())
+end
+
+-- The line every tool gets: the building's, or else the dragged end's. A
+-- proposal that adds a construction keeps the building line alone.
+function M.altitudeLine(proposal)
+	return M.constructionLine(proposal) or M.edgeLine(proposal)
 end
 
 local appendLine = M.appendLine

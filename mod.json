@@ -11,5 +11,17 @@
 	"preRunScript": { "fileName": "" },
 	"runScript": { "fileName": "" },
 	"postRunScript": { "fileName": "" },
-	"params": null
+	"params": [
+		{
+			"key": "edge_line",
+			"name": "cht_edge_line_name",
+			"tooltip": "cht_edge_line_tip",
+			"uiType": "ComboBox",
+			"values": [
+				"cht_edge_line_show",
+				"cht_edge_line_hide"
+			],
+			"defaultIndex": 0
+		}
+	]
 }

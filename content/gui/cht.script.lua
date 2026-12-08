@@ -1,5 +1,5 @@
--- Adds "Altitude: N m" (placement point) to the build-cursor tooltip of
--- construction placement.
+-- Adds "Altitude: N m" to the build-cursor tooltip: the placement point of
+-- a construction, and the dragged end of a road or a track (mod setting).
 --
 -- The cost line under the cursor is drawn by the C++ ConstructionAction; the
 -- only Lua extension point is the action's getProposalStringsFn (base uses it
@@ -62,6 +62,39 @@ local function hook(action)
 	end
 end
 
+-- Road and track tools get the line too (the dragged end's altitude)
+-- unless the player hid it in the mod settings: then those actions are left
+-- as they are, so another mod's line for them (Track & Road Build Info)
+-- stays alone. Read once: params are fixed for a loaded game. Unreadable
+-- params keep the default (shown), logged once.
+local edgeWanted -- nil until read
+local function wantEdge()
+	if edgeWanted == nil then
+		local ok, all = proposal.readModParams()
+		if not ok then
+			proposal.report("params", "mod params unreadable, road/track line kept on: " .. tostring(all))
+			edgeWanted = true
+		else
+			edgeWanted = proposal.edgeLineWanted(all)
+		end
+	end
+	return edgeWanted
+end
+
+-- Field reads under pcall: this runs inside every tool's getActionParams.
+local function field(action, key)
+	local ok, v = pcall(function() return action[key] end)
+	return ok and v or nil
+end
+
+local function wanted(action)
+	if field(action, "constructionBuilder") ~= nil then return true end
+	if field(action, "streetEdgeBuilder") ~= nil or field(action, "trackEdgeBuilder") ~= nil then
+		return wantEdge()
+	end
+	return false
+end
+
 local function install()
 	local cru = ug_require "::/gui/construction/construction_react_util.tl"
 	if cru.__chtInstalled then return end
@@ -70,7 +103,7 @@ local function install()
 	cru.getActionParams = function(...)
 		local result = originalGetActionParams(...)
 		local action = result and result.constructionActionParams
-		if action and action.constructionBuilder ~= nil and not wrapped[action] then
+		if action and not wrapped[action] and wanted(action) then
 			wrapped[action] = true
 			hook(action)
 		end

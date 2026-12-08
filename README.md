@@ -4,7 +4,9 @@
 
 While you place a building (stations, depots and other constructions,
 templates included), the cursor tooltip shows the altitude of the placement
-point, below the cost.
+point, below the cost. While you drag a road or a track, it shows the
+altitude of the end you are dragging (this can be switched off in the mod
+settings).
 
 ## Features
 
@@ -21,8 +23,17 @@ point, below the cost.
   templates included. Single-object asset brush placement may show it too.
 - For a template with several buildings, the position of one of them is
   used.
-- Roads, tracks, terrain and the other tools are not changed. Station modules
-  and the town builder show no altitude.
+- Shows while building roads and tracks: the altitude of the dragged end.
+- Terrain and the other tools are not changed. Station modules and the town
+  builder show no altitude.
+
+## Settings
+
+- **Road/track altitude** (Show / Hide, default Show): the line for roads
+  and tracks. Buildings always get theirs.
+- With Track & Road Build Info (or another mod that shows a height for
+  roads and tracks), set this to **Hide**, or set that mod's **Height**
+  setting to **No**, so the tooltip does not show two height lines.
 
 ## Compatibility
 
@@ -49,7 +60,7 @@ The code is plain Lua (`content/gui/`):
 
 | File | Role |
 |---|---|
-| `cht_proposal.script.lua` | The line (which origin, text) and, for build 40456, the script the action names in `getProposalStringsScript`; its only global is the `data()` the engine reads it by |
+| `cht_proposal.script.lua` | The line (which origin or which road/track end, text) and, for build 40456, the script the action names in `getProposalStringsScript`; its only global is the `data()` the engine reads it by |
 | `cht.script.lua` | Wraps `construction_react_util.getActionParams`: adds the line through the action's `getProposalStringsFn` (40444) or puts our script's name in `getProposalStringsScript` (40456) |
 | `cht.res.lua` | Hook run at UI start-up |
 | `_metadata/modinfo.json` | Name, summary and description for the game's mod list and the in-game mod.io upload. The game shows one text for all languages, so the name is in English only (at most 50 characters for mod.io), the summary is "English / 日本語" and the description has a section per language |
@@ -103,7 +114,7 @@ Tool tests: `python3 -m unittest discover -s tests`.
 
 # 建設時の標高表示（Transport Fever 3）
 
-建造物（駅などの建物やテンプレート）を配置するとき、マウスのヒントのコストの下に、配置する場所の標高を表示します。
+建造物（駅などの建物やテンプレート）を配置するとき、マウスのヒントのコストの下に、配置する場所の標高を表示します。道路と線路を引いているときは、引いている先の端の標高を表示します（MOD の設定で非表示にできます）。
 
 ### 機能
 
@@ -115,7 +126,13 @@ Tool tests: `python3 -m unittest discover -s tests`.
 
 - 表示される：建造物（駅などの建物やテンプレート）の配置。アセットブラシの単体配置でも表示されることがあります。
 - 複数の建物を含むテンプレートでは、そのうち1つの位置を使います。
-- 道路・線路・地形などのツールは変わりません。駅モジュールと町ビルダーでは表示されません。
+- 表示される：道路と線路の建設。引いている先の端の標高を表示します。
+- 地形などのほかのツールは変わりません。駅モジュールと町ビルダーでは表示されません。
+
+### 設定
+
+- **道路・線路の標高**（表示／非表示、初期設定は表示）：道路と線路の行です。建造物の行はいつも表示されます。
+- Track & Road Build Info（または道路・線路の高さを表示するほかの MOD）と併用するときは、この設定を**非表示**にするか、その MOD の設定の**高さ**を**いいえ**にしてください。ヒントに高さの行が 2 つ並ばなくなります。
 
 ### 互換性
 

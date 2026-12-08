@@ -1,41 +1,93 @@
 {
 	"en": {
-		"cht_altitude": "Altitude"
+		"cht_altitude": "Altitude",
+		"cht_edge_line_name": "Road/track altitude",
+		"cht_edge_line_tip": "Show the altitude of the dragged end while building roads and tracks. Hide it when another mod (e.g. Track & Road Build Info) already shows one.",
+		"cht_edge_line_show": "Show",
+		"cht_edge_line_hide": "Hide"
 	},
 	"ja": {
-		"cht_altitude": "標高"
+		"cht_altitude": "標高",
+		"cht_edge_line_name": "道路・線路の標高",
+		"cht_edge_line_tip": "道路と線路の建設中に、引いている先の端の標高を表示します。ほかの MOD（Track & Road Build Info など）が高さを表示しているときは、非表示にしてください。",
+		"cht_edge_line_show": "表示",
+		"cht_edge_line_hide": "非表示"
 	},
 	"de": {
-		"cht_altitude": "Höhe"
+		"cht_altitude": "Höhe",
+		"cht_edge_line_name": "Höhe bei Straßen/Gleisen",
+		"cht_edge_line_tip": "Zeigt beim Bau von Straßen und Gleisen die Höhe des gezogenen Endes. Ausblenden, wenn eine andere Mod (z. B. Track & Road Build Info) sie schon anzeigt.",
+		"cht_edge_line_show": "Anzeigen",
+		"cht_edge_line_hide": "Ausblenden"
 	},
 	"es": {
-		"cht_altitude": "Altitud"
+		"cht_altitude": "Altitud",
+		"cht_edge_line_name": "Altitud de vías/carreteras",
+		"cht_edge_line_tip": "Muestra la altitud del extremo que arrastras al construir carreteras y vías. Ocúltala si otro mod (p. ej. Track & Road Build Info) ya la muestra.",
+		"cht_edge_line_show": "Mostrar",
+		"cht_edge_line_hide": "Ocultar"
 	},
 	"fr": {
-		"cht_altitude": "Altitude"
+		"cht_altitude": "Altitude",
+		"cht_edge_line_name": "Altitude routes/voies",
+		"cht_edge_line_tip": "Affiche l’altitude de l’extrémité tirée pendant la construction de routes et de voies. Masquez-la si un autre mod (p. ex. Track & Road Build Info) l’affiche déjà.",
+		"cht_edge_line_show": "Afficher",
+		"cht_edge_line_hide": "Masquer"
 	},
 	"it": {
-		"cht_altitude": "Altitudine"
+		"cht_altitude": "Altitudine",
+		"cht_edge_line_name": "Altitudine strade/binari",
+		"cht_edge_line_tip": "Mostra l'altitudine dell'estremità trascinata durante la costruzione di strade e binari. Nascondila se un'altra mod (ad es. Track & Road Build Info) la mostra già.",
+		"cht_edge_line_show": "Mostra",
+		"cht_edge_line_hide": "Nascondi"
 	},
 	"ko": {
-		"cht_altitude": "고도"
+		"cht_altitude": "고도",
+		"cht_edge_line_name": "도로/선로 높이",
+		"cht_edge_line_tip": "도로와 선로를 건설하는 동안 끌고 있는 끝의 높이를 표시합니다. 다른 모드(예: Track & Road Build Info)가 이미 표시하면 숨기세요.",
+		"cht_edge_line_show": "표시",
+		"cht_edge_line_hide": "숨기기"
 	},
 	"nl": {
-		"cht_altitude": "Hoogte"
+		"cht_altitude": "Hoogte",
+		"cht_edge_line_name": "Hoogte wegen/sporen",
+		"cht_edge_line_tip": "Toont tijdens het bouwen van wegen en sporen de hoogte van het gesleepte uiteinde. Verberg dit als een andere mod (bijv. Track & Road Build Info) het al toont.",
+		"cht_edge_line_show": "Tonen",
+		"cht_edge_line_hide": "Verbergen"
 	},
 	"pl": {
-		"cht_altitude": "Wysokość"
+		"cht_altitude": "Wysokość",
+		"cht_edge_line_name": "Wysokość dróg/torów",
+		"cht_edge_line_tip": "Pokazuje wysokość przeciąganego końca podczas budowy dróg i torów. Ukryj, jeśli inny mod (np. Track & Road Build Info) już ją pokazuje.",
+		"cht_edge_line_show": "Pokaż",
+		"cht_edge_line_hide": "Ukryj"
 	},
 	"pt_BR": {
-		"cht_altitude": "Altitude"
+		"cht_altitude": "Altitude",
+		"cht_edge_line_name": "Altitude de vias/trilhos",
+		"cht_edge_line_tip": "Mostra a altitude da ponta arrastada ao construir vias e trilhos. Oculte se outro mod (ex.: Track & Road Build Info) já a mostra.",
+		"cht_edge_line_show": "Mostrar",
+		"cht_edge_line_hide": "Ocultar"
 	},
 	"ru": {
-		"cht_altitude": "Высота"
+		"cht_altitude": "Высота",
+		"cht_edge_line_name": "Высота дорог/путей",
+		"cht_edge_line_tip": "Показывает высоту перетаскиваемого конца при строительстве дорог и путей. Скройте, если другой мод (например, Track & Road Build Info) уже её показывает.",
+		"cht_edge_line_show": "Показать",
+		"cht_edge_line_hide": "Скрыть"
 	},
 	"zh_CN": {
-		"cht_altitude": "海拔"
+		"cht_altitude": "海拔",
+		"cht_edge_line_name": "道路/轨道高度",
+		"cht_edge_line_tip": "建造道路和轨道时，显示正在拖动的一端的高度。如果其他模组（如 Track & Road Build Info）已显示高度，请隐藏。",
+		"cht_edge_line_show": "显示",
+		"cht_edge_line_hide": "隐藏"
 	},
 	"zh_TW": {
-		"cht_altitude": "海拔"
+		"cht_altitude": "海拔",
+		"cht_edge_line_name": "道路/軌道高度",
+		"cht_edge_line_tip": "建造道路和軌道時，顯示正在拖曳的一端的高度。若其他模組（如 Track & Road Build Info）已顯示高度，請隱藏。",
+		"cht_edge_line_show": "顯示",
+		"cht_edge_line_hide": "隱藏"
 	}
 }

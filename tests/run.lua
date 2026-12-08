@@ -83,6 +83,128 @@ test("appendLine: copies, never mutates the input", function()
 end)
 
 ------------------------------------------------------------------------
+-- road / track line: the pure part
+------------------------------------------------------------------------
+local function v3(x, y, z) return { x = x, y = y, z = z } end
+-- segments as edgeEnd takes them
+local function S(n0, n1, p0, p1) return { n0 = n0, n1 = n1, p0 = p0, p1 = p1 } end
+
+test("edgeEnd: the mouse picks the nearest free end", function()
+	-- existing node 5 at z 10, new node -1 at z 20
+	local segs = { S(5, -1, v3(0, 0, 10), v3(100, 0, 20)) }
+	local added = { [-1] = v3(100, 0, 20) }
+	near(core.edgeEnd(segs, added, { x = 2, y = 1 }).z, 10)
+	near(core.edgeEnd(segs, added, { x = 95, y = 0 }).z, 20)
+end)
+
+test("edgeEnd: no mouse prefers an added node over an existing one", function()
+	-- the drag started on an existing road (node 5): its node is listed last
+	local segs = { S(-1, 5, v3(100, 0, 20), v3(0, 0, 10)) }
+	near(core.edgeEnd(segs, { [-1] = v3(100, 0, 20) }).z, 20)
+end)
+
+test("edgeEnd: split segments, inner nodes are not ends", function()
+	local segs = { S(5, -1, v3(0, 0, 10), v3(50, 0, 15)), S(-1, -2, v3(50, 0, 15), v3(100, 0, 20)) }
+	local added = { [-1] = v3(50, 0, 15), [-2] = v3(100, 0, 20) }
+	near(core.edgeEnd(segs, added).z, 20)
+	-- the mouse on the inner node still gets one of the two ends
+	local z = core.edgeEnd(segs, added, { x = 50, y = 0 }).z
+	assert(z == 10 or z == 20, "an end, not the inner node: " .. tostring(z))
+end)
+
+test("edgeEnd: both ends added, no mouse: the last segment's end side", function()
+	local segs = { S(-1, -2, v3(0, 0, 3), v3(50, 0, 7)) }
+	near(core.edgeEnd(segs, { [-1] = v3(0, 0, 3), [-2] = v3(50, 0, 7) }).z, 7)
+end)
+
+test("edgeEnd: positions missing on the segment come from the added nodes", function()
+	local segs = { S(5, -1, nil, nil) }
+	near(core.edgeEnd(segs, { [-1] = v3(10, 0, 42) }).z, 42)
+end)
+
+test("edgeEnd: ends without a position are skipped", function()
+	local segs = { S(5, -1, v3(0, 0, 10), nil) }
+	-- -1 is added but its position did not read (false)
+	near(core.edgeEnd(segs, { [-1] = false }).z, 10)
+	eq(core.edgeEnd({ S(5, 6, nil, nil) }, {}), nil)
+end)
+
+test("edgeEnd: nil, empty, a loop and missing node ids", function()
+	eq(core.edgeEnd(nil, nil), nil)
+	eq(core.edgeEnd({}, {}), nil)
+	-- a closed loop has no free end: every end is a candidate
+	local loop = { S(-1, -2, v3(0, 0, 1), v3(1, 0, 2)), S(-2, -1, v3(1, 0, 2), v3(0, 0, 1)) }
+	local z = core.edgeEnd(loop, { [-1] = v3(0, 0, 1), [-2] = v3(1, 0, 2) }).z
+	assert(z == 1 or z == 2)
+	-- no ids: each end on its own
+	near(core.edgeEnd({ S(nil, nil, v3(0, 0, 4), v3(9, 0, 8)) }, {}, { x = 0, y = 0 }).z, 4)
+	near(core.edgeEnd({ S(nil, nil, v3(0, 0, 4), v3(9, 0, 8)) }, {}).z, 8)
+end)
+
+test("edgeEnd: a mouse that is not two numbers is ignored", function()
+	local segs = { S(5, -1, v3(0, 0, 10), v3(100, 0, 20)) }
+	local added = { [-1] = v3(100, 0, 20) }
+	near(core.edgeEnd(segs, added, { x = 0 / 0, y = 0 }).z, 20)
+	near(core.edgeEnd(segs, added, { x = "0", y = 0 }).z, 20)
+	near(core.edgeEnd(segs, added, {}).z, 20)
+end)
+
+test("edgeLineWanted: only a readable 'hide' hides the line", function()
+	local id = core.MOD_ID
+	eq(core.edgeLineWanted(nil), true)
+	eq(core.edgeLineWanted({}), true)
+	eq(core.edgeLineWanted({ [id] = {} }), true)
+	eq(core.edgeLineWanted({ [id] = { edge_line = 1 } }), true)
+	eq(core.edgeLineWanted({ [id] = { edge_line = 2 } }), false)
+	eq(core.edgeLineWanted({ [id] = { edge_line = "2" } }), true)
+	eq(core.edgeLineWanted({ [id] = { edge_line = 7 } }), true)
+	eq(core.edgeLineWanted({ other = { edge_line = 2 } }), true)
+	eq(core.edgeLineWanted("x"), true)
+end)
+
+test("mousePosition: no api.gui, off the terrain, a throw, a vector", function()
+	local saved = _G.api
+	_G.api = nil
+	local p, why = core.mousePosition()
+	eq(p, nil); eq(why, "nogui")
+	_G.api = { gui = { mouse = { hasTerrainPosition = function() return false end } } }
+	p, why = core.mousePosition()
+	eq(p, nil); eq(why, "offterrain")
+	_G.api = { gui = { mouse = { hasTerrainPosition = function() error("x") end } } }
+	p, why = core.mousePosition()
+	eq(p, nil); eq(why, "error")
+	_G.api = { gui = { mouse = { hasTerrainPosition = function() return true end,
+		getTerrainPosition = function() return "nope" end } } }
+	p, why = core.mousePosition()
+	eq(p, nil); eq(why, "badpos")
+	_G.api = { gui = { mouse = { hasTerrainPosition = function() return true end,
+		getTerrainPosition = function() return v3(3, 4, 5) end } } }
+	p = core.mousePosition()
+	eq(p.x, 3); eq(p.y, 4)
+	_G.api = saved
+end)
+
+test("readEdges: native vectors first, the converted lists when they fail", function()
+	local function vec(t) return { size = function() return #t end, at = function(_, i) return t[i] end } end
+	local segN = { comp = { node0 = 1, node1 = -1, position0 = v3(0, 0, 1), position1 = v3(1, 0, 2) } }
+	local nodeN = { entity = -1, comp = { position = v3(1, 0, 2) } }
+	local street = setmetatable({ addedSegments_native = vec({ segN }), addedNodes_native = vec({ nodeN }) },
+		{ __index = function(_, k) error("converted " .. k .. " must not be read") end })
+	local segs, added = core.readEdges({ proposal = street })
+	eq(#segs, 1); eq(segs[1].n1, -1); near(segs[1].p1.z, 2); near(added[-1].z, 2)
+	local bad = { size = function() error("no") end }
+	segs, added = core.readEdges({ proposal = { addedSegments_native = bad, addedSegments = { segN }, addedNodes = { nodeN } } })
+	eq(#segs, 1); near(added[-1].z, 2)
+	segs = core.readEdges(nil); eq(#segs, 0)
+	segs = core.readEdges({}); eq(#segs, 0)
+	segs = core.readEdges({ proposal = {} }); eq(#segs, 0)
+	-- an unreadable segment is skipped, a non-number position dropped
+	local throws = setmetatable({}, { __index = function() error("restricted") end })
+	segs = core.readEdges({ proposal = { addedSegments = { throws, { comp = { node0 = 1, node1 = 2, position0 = v3(0, 0, "x") } } } } })
+	eq(#segs, 1); eq(segs[1].p0, nil)
+end)
+
+------------------------------------------------------------------------
 -- cht.script.lua glue (stubbed engine)
 ------------------------------------------------------------------------
 local logs = {}
@@ -109,6 +231,10 @@ cru.getActionParams = function(kind)
 		action.getProposalStringsFn = function() error("base failed") end
 	elseif kind == "track" then
 		action.trackEdgeBuilder = {}
+	elseif kind == "street" then
+		action.streetEdgeBuilder = {}
+	elseif kind == "other" then
+		action.bulldozer = {}
 	end
 	return { constructionActionParams = action }
 end
@@ -188,8 +314,43 @@ test("glue: formatter returning a non-string falls back", function()
 	eq(s[2], "標高: 6.0 m")
 end)
 
-test("glue: track/street tools are left untouched", function()
-	eq(#strings("track", proposalAt(5)), 1)
+local function edgeProposal(segs, nodes)
+	return { toAdd = {}, proposal = { addedSegments = segs, addedNodes = nodes or {} } }, {}
+end
+local function seg(n0, n1, p0, p1) return { comp = { node0 = n0, node1 = n1, position0 = p0, position1 = p1 }, type = 0 } end
+local function node(id, p) return { entity = id, comp = { position = p } } end
+-- from existing node 5 (z 10) to a new end -1 (z 20)
+local function dragged()
+	return edgeProposal({ seg(5, -1, v3(0, 0, 10), v3(100, 0, 20)) }, { node(-1, v3(100, 0, 20)) })
+end
+
+test("glue: track and street tools get the dragged end's altitude after base lines", function()
+	for _, kind in ipairs({ "track", "street" }) do
+		local s = strings(kind, dragged())
+		eq(#s, 2, kind); eq(s[1], "Reputation: -2%"); eq(s[2], "標高: 20.0 m", kind)
+	end
+end)
+
+test("glue: GUI-state mouse picks the end under it", function()
+	local saved = api.gui
+	api.gui = { mouse = { hasTerrainPosition = function() return true end,
+		getTerrainPosition = function() return v3(1, 1, 0) end } }
+	local s = strings("street", dragged())
+	api.gui = saved
+	eq(s[2], "標高: 10.0 m")
+end)
+
+test("glue: an edge tool with nothing added keeps only base lines", function()
+	eq(#strings("street", edgeProposal({}, {})), 1)
+	eq(#strings("street", { toAdd = {} }), 1)
+	eq(#strings("track", nil), 1)
+end)
+
+test("glue: a proposal with a construction keeps the building line", function()
+	local p = edgeProposal({ seg(5, -1, v3(0, 0, 10), v3(100, 0, 20)) })
+	p.toAdd = { { transf = transfAt(33) } }
+	eq(strings("construction", p)[2], "標高: 33.0 m")
+	eq(#strings("construction", p), 2)
 end)
 
 test("glue: nothing to add keeps only base lines", function()
@@ -384,11 +545,120 @@ test("40456 port: our ResName replaces base's; the script gives base's line, the
 	eq(#logs, before, "a working 40456 install and its lines log nothing")
 end)
 
-test("40456 port: track and street tools are left untouched", function()
+-- getModParams as the game has it in the GUI state; nil leaves it out
+local function withParams(value, fn)
+	local saved = _G.api.engine
+	if value == "throws" then
+		_G.api.engine = { config = { getModParams = function() error("no params here") end } }
+	elseif value ~= nil then
+		_G.api.engine = { config = { getModParams = function()
+			return { hummer_construction_altitude_tooltip = { edge_line = value } }
+		end } }
+	end
+	local ok, err = pcall(fn)
+	_G.api.engine = saved
+	if not ok then error(err, 0) end
+end
+
+test("40456 port: track and street tools get our ResName (setting on)", function()
+	withParams(1, function()
+		local before = #logs
+		local fresh = freshInstall()
+		for _, key in ipairs({ "trackEdgeBuilder", "streetEdgeBuilder" }) do
+			local action = { getProposalStringsScript = VANILLA, [key] = {} }
+			fresh.getActionParams(action)
+			eq(action.getProposalStringsScript, OURS, key)
+		end
+		eq(#logs, before, "readable params log nothing")
+	end)
+end)
+
+test("40456 port: setting 'hide' leaves track and street tools untouched, buildings not", function()
+	withParams(2, function()
+		local fresh = freshInstall()
+		for _, key in ipairs({ "trackEdgeBuilder", "streetEdgeBuilder" }) do
+			local action = { getProposalStringsScript = VANILLA, [key] = {} }
+			fresh.getActionParams(action)
+			eq(action.getProposalStringsScript, VANILLA, key)
+		end
+		local action = scriptAction(VANILLA)
+		fresh.getActionParams(action)
+		eq(action.getProposalStringsScript, OURS, "the building line stays")
+	end)
+end)
+
+test("40444 port: setting 'hide' leaves the edge tools' Fn as it was", function()
+	withParams(2, function()
+		local fresh = freshInstall()
+		local base = function() return { REP } end
+		local action = { trackEdgeBuilder = {}, getProposalStringsFn = base }
+		fresh.getActionParams(action)
+		eq(action.getProposalStringsFn, base)
+	end)
+end)
+
+test("40456 port: unreadable params keep the line on, logged once", function()
+	withParams("throws", function()
+		local before = #logs
+		local fresh = freshInstall()
+		for i = 1, 3 do
+			local action = { getProposalStringsScript = VANILLA, trackEdgeBuilder = {} }
+			fresh.getActionParams(action)
+			eq(action.getProposalStringsScript, OURS)
+		end
+		eq(#logs, before + 1)
+		assert(logs[#logs]:find("mod params unreadable", 1, true), logs[#logs])
+	end)
+end)
+
+test("40456 port: other tools are left untouched", function()
 	local fresh = freshInstall()
-	local action = { getProposalStringsScript = VANILLA, trackEdgeBuilder = {} }
+	local action = { getProposalStringsScript = VANILLA, bulldozer = {} }
 	fresh.getActionParams(action)
 	eq(action.getProposalStringsScript, VANILLA)
+	-- a field that throws on read is not ours either
+	local odd = setmetatable({ getProposalStringsScript = VANILLA }, { __index = function() error("no field") end })
+	fresh.getActionParams(odd)
+	eq(rawget(odd, "getProposalStringsScript"), VANILLA)
+end)
+
+test("40456 script: the dragged end without api.gui, the mouse failure logged once", function()
+	local before = #logs
+	local saved = _G.api.gui
+	_G.api.gui = nil
+	local ok, m = H.engineLoad(PROPOSAL_FILE)
+	assert(ok, m)
+	stubRequire()
+	for i = 1, 3 do
+		local out = m.getProposalStrings(dragged())
+		eq(#out, 2); eq(out[1], REP); eq(out[2], "標高: 20.0 m")
+	end
+	_G.api.gui = saved
+	eq(#logs, before + 1, "one line for the mouse")
+	assert(logs[#logs]:find("api.gui.mouse unavailable", 1, true), logs[#logs])
+	-- the building line does not touch the mouse: no log
+	local m2 = select(2, H.engineLoad(PROPOSAL_FILE))
+	eq(m2.getProposalStrings(proposalAt(5), {})[2], "標高: 5.0 m")
+	eq(#logs, before + 1)
+end)
+
+test("40456 script: 'hide' read in the script state drops the edge line, keeps the building line", function()
+	withParams(2, function()
+		local ok, m = H.engineLoad(PROPOSAL_FILE)
+		assert(ok, m)
+		stubRequire()
+		local out = m.getProposalStrings(dragged())
+		eq(#out, 1); eq(out[1], REP)
+		eq(m.getProposalStrings(proposalAt(6), {})[2], "標高: 6.0 m")
+	end)
+end)
+
+test("40456 script: edge line after another mod of FAMILY keeps both lines", function()
+	local ok, m = H.engineLoad(PROPOSAL_FILE)
+	assert(ok, m)
+	stubRequire(nil, { [RTR .. ".lua"] = { getProposalStrings = function() return { REP, "rtr" } end } })
+	local out = m.getProposalStringsAfterRtr(dragged())
+	eq(#out, 3); eq(out[2], "rtr"); eq(out[3], "標高: 20.0 m")
 end)
 
 -- The HPS e2e of 2026-12-04 logged ERRORs for globals set while the GUI
@@ -831,14 +1101,37 @@ test("docs/modio_description.md matches modinfo.json", function()
 	end
 end)
 
-test("strings.json: the label in every game language, nothing else", function()
+-- the line's label and the mod setting's texts, nothing else
+local STRING_KEYS = { cht_altitude = true, cht_edge_line_name = true, cht_edge_line_tip = true,
+	cht_edge_line_show = true, cht_edge_line_hide = true }
+
+test("mod.json: the road/track setting, shown by default, its texts in strings.json", function()
+	local mod = readJson("mod.json")
+	eq(type(mod.params), "table")
+	eq(#mod.params, 1)
+	local p = mod.params[1]
+	eq(p.key, core.EDGE_PARAM)
+	eq(p.uiType, "ComboBox")
+	eq(p.defaultIndex, 0, "index 0 = the first value = shown")
+	eq(#p.values, 2)
+	-- the game hands the value as a 1-based index into values
+	eq(p.values[core.EDGE_SHOW], "cht_edge_line_show")
+	eq(p.values[core.EDGE_HIDE], "cht_edge_line_hide")
+	for _, k in ipairs({ p.name, p.tooltip, p.values[1], p.values[2] }) do
+		assert(STRING_KEYS[k], "not a strings.json key: " .. tostring(k))
+	end
+end)
+
+test("strings.json: the label and the setting in every game language, nothing else", function()
 	local langs = readJson("strings.json")
 	local known = {}
 	for _, lang in ipairs(GAME_LANGS) do
 		known[lang] = true
 		local t = assert(langs[lang], "missing language " .. lang)
-		assert(type(t.cht_altitude) == "string" and t.cht_altitude ~= "", lang .. " lacks cht_altitude")
-		for k in pairs(t) do eq(k, "cht_altitude", lang .. " unused key") end
+		for k in pairs(STRING_KEYS) do
+			assert(type(t[k]) == "string" and t[k] ~= "", lang .. " lacks " .. k)
+		end
+		for k in pairs(t) do assert(STRING_KEYS[k], lang .. " unused key " .. k) end
 	end
 	for lang in pairs(langs) do assert(known[lang], "unknown language " .. lang) end
 end)

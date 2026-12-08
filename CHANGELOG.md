@@ -7,6 +7,13 @@ mod's `revision` in `mod.json` is MAJOR * 10000 + MINOR * 100 + PATCH.
 
 ## [Unreleased]
 
+### Added
+- While you drag a road or a track, the tooltip shows the altitude of the
+  end you are dragging, in the same format as the building line.
+- Mod setting **Road/track altitude** (Show / Hide, default Show). Set it
+  to Hide when another mod, such as Track & Road Build Info, already shows
+  a height line for roads and tracks, so the tooltip does not show two.
+
 ## [1.0.2] - 2026-12-04
 
 ### Fixed
