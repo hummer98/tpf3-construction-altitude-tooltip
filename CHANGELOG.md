@@ -7,6 +7,8 @@ mod's `revision` in `mod.json` is MAJOR * 10000 + MINOR * 100 + PATCH.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-09
+
 ### Added
 - While you drag a road or a track, the tooltip shows the altitude of the
   end you are dragging, in the same format as the building line.
